@@ -100,6 +100,17 @@ dialog{border:0;border-radius:32px;background:var(--solid);color:var(--ink);widt
 .tel{display:grid;gap:2px;padding:12px 0;border-bottom:1px solid var(--line)}.tel a{font-size:25px;font-weight:600;text-decoration:none;letter-spacing:-.01em}
 #msg{background:var(--grey)}
 #toast{position:fixed;z-index:9;left:50%;bottom:92px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--act);color:var(--onact);border-radius:24px;padding:12px 20px;display:flex;gap:12px;align-items:center}#toast button{background:none;color:inherit;text-decoration:underline;min-height:30px;padding:0}[data-view=plan] #toast{bottom:158px}
+/* гербарій почуттів */
+body[data-view=feel]{--bgi:radial-gradient(70% 34% at 100% 6%,#e3d8fb,#e3d8fb00),radial-gradient(80% 36% at 0 44%,#d4ecd6,#d4ecd600),linear-gradient(#f8f5ea,#f3efe4 60%,#ece9f5)}
+[data-sky=night] body[data-view=feel]{--bgi:radial-gradient(70% 34% at 100% 6%,#3b2f5e,#3b2f5e00),radial-gradient(80% 36% at 0 44%,#1f4438,#1f443800),linear-gradient(#1b1c26,#1d2230)}
+.sheetf{background:var(--card);border-radius:8px;padding:20px 16px 22px;box-shadow:0 8px 26px #50483018}.sheetf h2{font-size:26px;margin:0 6px 12px}
+.specs{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}.specs.cen{display:flex;flex-wrap:wrap}.specs.cen .spec{width:142px}
+.spec{border-radius:6px;padding:14px 6px 12px;display:grid;justify-items:center;gap:8px;font-weight:600;font-size:15.500px;color:#17212e!important;background:linear-gradient(#fffb,#fff5),var(--c)!important;box-shadow:inset 0 0 0 1px #ffffffa0}.spec[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}[data-sky=night] .spec{filter:brightness(.87)}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.vs>div{border-radius:6px;padding:12px;color:#17212e;background:linear-gradient(#fffb,#fff7),var(--c)}.vs button{color:inherit;padding:0;display:flex;align-items:center;gap:6px;text-align:left;font-size:15.500px}.vs p{font-size:15px;margin-top:6px}[data-sky=night] .vs>div{filter:brightness(.87)}
+.qq{font:400 24px/1.2 var(--serif);letter-spacing:-.03em;text-wrap:balance}
+@media(max-width:480px){.vs .fl{width:28px;height:28px}.vs>div{padding:10px}}
+.press{margin:-26px -26px 4px;padding:24px 26px 18px;background:linear-gradient(#fff9,#fff3),var(--c);color:#17212e;display:grid;justify-items:center;gap:6px;text-align:center}.press h2{font-size:38px}
+#dfeel dl{margin:0;display:grid;gap:3px}#dfeel dt{font-size:14px;color:var(--soft);margin-top:9px}#dfeel dd{margin:0}#dfeel dd em{font:italic 400 22px/1.3 var(--serif)}.mixu{border-left:3px solid var(--c);padding-left:14px}
 /* думки, сон, нотатник, опора */
 body[data-view=worry]{--bgi:radial-gradient(70% 34% at 10% 24%,#fff,#fff0),radial-gradient(80% 40% at 100% 60%,#c4eee6,#c4eee600),linear-gradient(#dfe4ec,#d5dff0 45%,#e4e0f6)}
 body[data-view=notes]{--bgi:radial-gradient(70% 34% at 0 12%,#ffe9bf,#ffe9bf00),radial-gradient(70% 36% at 100% 30%,#ffd4de,#ffd4de00),linear-gradient(#fffaf2,#fdf1ef 60%,#f3effc)}
@@ -145,3 +156,4 @@ nav{position:static;transform:none;display:flex;width:auto;background:var(--glas
 @media(prefers-reduced-motion:reduce){#orb,#snds button{transition:none!important}}
 
 @media(min-width:860px){#cbox{padding:32px}.opts{grid-template-columns:1fr 1fr}#nb{padding-top:80px}.mini{grid-template-columns:repeat(4,1fr);width:560px}}
+@media(min-width:860px){#hb .opts{grid-template-columns:repeat(3,1fr)}}
