@@ -41,30 +41,85 @@ const EN=['Майже нема','Трохи','Є сили'],PARTS=['Будь-к�
 const QUOTES=['Не треба впоратися з усім життям. Тільки з наступними п\'ятьма хвилинами.','Відпочинок не треба заслуговувати.','Тобі важко, бо це важко. Не тому, що з тобою щось не так.','Зроблене наполовину теж зроблене.','Сьогодні достатньо бути.','Поганий день не скасовує того, що вже вдалося.','Говори із собою так, як із другом, якому боляче.','Просити про допомогу теж крок. І чималий.','Почуття приходять і відходять. Ти більше, ніж цей стан.','Можна йти повільно. Можна й зупинитися.','Мотивація часто приходить уже після початку. Тож початок може бути крихітним.','Бути вразливим не означає бути слабким.'];
 const YT=[['Дихальна медитація проти стресу, тривоги і втоми','eDqJTk27Bho'],['Твоє безпечне місце. Медитація українською','rl8xFF4bDT4'],['Темно всередині? Знайди опору в собі','V697yOP_EU4'],['Дихання 4-7-8 для заспокоєння','NFQmtfP59-I'],['Керована медитація: спокійне дихання','FQPOGX6CvsU'],['Peaceful Meditation Music, музика без слів','u5k_DaOKWRo'],['Tranquility: Deep Healing Relaxing Music','DRFHklnN-SM']];
 
-/* ---------- стан і збереження ---------- */
-let S={days:{},me:{u:0}},store=null,uid=null,ready=false,cloud=false;const dirty=new Set();
-try{S=JSON.parse(localStorage.potrohu)||S}catch{}
+/* ---------- стан і збереження ----------
+   Копія в браузері підписана акаунтом (LK), тож інша людина на цьому пристрої її не побачить і не відправить у свій акаунт.
+   ok: 'acc' акаунт і браузер, 'here' лише браузер, 'no' нічого не зберігати, null ще не питали.
+   KR: запис про код (загорнутий ключ), DK: сам ключ, лише в пам'яті. boxed: зашифрована копія, яку ще не відкрито. */
+const copyOf=o=>JSON.parse(JSON.stringify(o)),blank=()=>({days:{},me:{u:0}});
+let S=blank(),store=null,uid=null,ready=false,cloud=false,LK=null,ok=null,had=false,KR=null,DK=null,boxed=null,snap0=null,cids=new Set(),skip=false,decl=false;const dirty=new Set(),HOST=!!window.claude?.use,OLD='potrohu',GUEST='potrohu:guest';
 const day=(k=key())=>S.days[k]??={u:0,energy:-1,tasks:{}};
 const tasks=k=>Object.entries(S.days[k]?.tasks||{}).filter(([,t])=>!t.x).map(([id,t])=>({id,...t})).sort((a,b)=>a.c-b.c);
-const local=()=>{try{localStorage.potrohu=JSON.stringify(S)}catch{}};
-let timer;function save(k){(k==='me'?S.me:day(k)).u=now();local();dirty.add(k);clearTimeout(timer);timer=setTimeout(push,700)}
-let busy=false;async function push(){if(!ready||busy)return;busy=true;
- try{for(const k of[...dirty]){dirty.delete(k);const v=k==='me'?S.me:k.startsWith('pic-')?S.pics?.[k]:S.days[k];try{if(v)await store.doc('data/users/'+uid+'/'+k).set(JSON.parse(JSON.stringify(v)))}catch(e){dirty.add(k);throw e}}cloud=true}catch{cloud=false}
- busy=false;where();if(dirty.size){clearTimeout(timer);timer=setTimeout(push,cloud?700:15000)}}
+const coded=()=>!!KR&&!KR.off,locked=()=>!!boxed||(coded()&&!DK),some=s=>!!(s&&(s.me?.u||Object.keys(s.days||{}).some(k=>s.days[k].u)||Object.keys(s.pics||{}).length));
+const may=()=>ok==='acc'||(ok===null&&had); // чи можна в акаунт
+const readLS=k=>{try{const v=JSON.parse(localStorage.getItem(k));return v&&(v.v===2?v:{v:2,ok:null,s:v})}catch{return null}},dropLS=k=>{try{localStorage.removeItem(k)}catch{}};
+let lw=Promise.resolve();
+const local=()=>{if(!LK||ok==='no'||(ok===null&&!had)||locked())return lw;const K=LK,r=KR,d=DK;
+ const put=o=>{try{localStorage.setItem(K,JSON.stringify({v:2,ok,skip,key:r||undefined,...o}))}catch{}};
+ if(!d){put({s:S});return lw}
+ const s=S;return lw=lw.then(async()=>{const u=now(),x=await Vault.seal(d,s,'local');if(LK===K&&KR===r&&ok!=='no')put({u,x})}).catch(()=>{})};
+let timer;const later=(ms=700)=>{clearTimeout(timer);timer=setTimeout(push,ms)},touch=k=>{if(locked())return;dirty.add(k);local();askOk();later()};
+function save(k){if(locked())return;(k==='me'?S.me:day(k)).u=now();touch(k)}
+const docOf=k=>k==='key'?KR:k==='me'?S.me:k.startsWith('pic-')?S.pics?.[k]:S.days[k],path=k=>store.doc('data/users/'+uid+'/'+k);
+let busy=false;async function push(){if(!store||!ready||busy||!may()||locked())return;busy=true;
+ // новий код іде першим, вимкнення коду останнім: інакше в акаунті лишилися б записи без ключа
+ const w=k=>k==='key'?(coded()?0:2):1;
+ try{for(const k of[...dirty].sort((a,b)=>w(a)-w(b))){const v=docOf(k),d=DK,r=KR;if(coded()&&!d)break;dirty.delete(k);if(v)try{await path(k).set(d&&k!=='key'?{u:v.u||0,kid:r.kid,...await Vault.seal(d,v,r.kid+'/'+k)}:copyOf(v))}catch(e){dirty.add(k);throw e}}cloud=true}catch{cloud=false}
+ busy=false;where();if(dirty.size&&!locked())later(cloud?700:15000)}
 function merge(k,r){ // повертає true, якщо локальне новіше за віддалене
- if(k==='me'){const w=Math.max(S.me.wiped||0,r.wiped||0);const mine=S.me.u>r.u;if(!mine)S.me=JSON.parse(JSON.stringify(r));if(w)S.me.wiped=w;return mine}
- if(k.startsWith('pic-')){const l=S.pics?.[k];if(l&&l.u>r.u)return true;(S.pics??={})[k]=JSON.parse(JSON.stringify(r));return false}
- const l=S.days[k];if(!l){S.days[k]=JSON.parse(JSON.stringify(r));return false}
+ if(k==='me'){const w=Math.max(S.me.wiped||0,r.wiped||0);const mine=S.me.u>r.u;if(!mine)S.me=copyOf(r);if(w)S.me.wiped=w;return mine}
+ if(k.startsWith('pic-')){const l=S.pics?.[k];if(l&&l.u>r.u)return true;(S.pics??={})[k]=copyOf(r);return false}
+ const l=S.days[k];if(!l){S.days[k]=copyOf(r);return false}
  let mine=l.u>r.u;if(!mine){l.energy=r.energy;l.min=!!r.min;l.u=r.u}
- for(const m of['tasks','notes']){const L=l[m]??={},R=r[m]||{};for(const id in R)if(!L[id]||L[id].u<R[id].u)L[id]=JSON.parse(JSON.stringify(R[id]));for(const id in L)if(!R[id]||L[id].u>R[id].u)mine=true}
+ for(const m of['tasks','notes']){const L=l[m]??={},R=r[m]||{};for(const id in R)if(!L[id]||L[id].u<R[id].u)L[id]=copyOf(R[id]);for(const id in L)if(!R[id]||L[id].u>R[id].u)mine=true}
  return mine}
-(async()=>{try{const c=window.claude;if(!c?.use)return;const[d,u]=await Promise.all([c.use('db'),c.use('user')]);uid=await u?.id();if(!d||!uid)return;store=d;
- d.collection('data/users/'+uid).onSnapshot(q=>{const seen={};for(const s of q.docs){const k=s.id;if(k!=='me'&&!/^pic-\w+$/.test(k)&&!/^\d{4}-\d\d-\d\d$/.test(k))continue;seen[k]=1;if(merge(k,s.data()))dirty.add(k)}
-  for(const k in S.days)if(S.days[k].u&&S.days[k].u<(S.me.wiped||0)){delete S.days[k];dirty.delete(k)}
-  for(const k in S.pics||{})if(S.pics[k].u<(S.me.wiped||0)){delete S.pics[k];dirty.delete(k)}
-  if(!q.metadata?.fromCache){if(!ready){for(const k in S.days)if(!seen[k]&&S.days[k].u)dirty.add(k);for(const k in S.pics||{})if(!seen[k])dirty.add(k);if(!seen.me&&S.me.u)dirty.add('me')}ready=cloud=true;if(dirty.size)push()}
-  local();render()},()=>{ready=cloud=false;where()})}catch{}})();
-function where(){$('where').textContent=cloud?'Записи зберігаються приватно у твоєму акаунті й відкриваються на інших пристроях. Власник сторінки їх не бачить.':'Зараз записи зберігаються лише в цьому браузері. Якщо очистити його дані, вони зникнуть.'}
+const absorb=s=>{for(const k in s.days||{})merge(k,s.days[k]);for(const k in s.pics||{})merge(k,s.pics[k]);if(s.me)merge('me',s.me)};
+const allDirty=()=>{for(const k in S.days)if(S.days[k].u)dirty.add(k);for(const k in S.pics||{})dirty.add(k);if(S.me.u)dirty.add('me')};
+let chain=Promise.resolve();const apply=q=>chain=chain.then(()=>applyQ(q)).catch(()=>{});
+async function applyQ(q){if(!q)return;snap0=q;const docs=q.docs.filter(s=>s.id==='me'||s.id==='key'||/^pic-\w+$/.test(s.id)||/^\d{4}-\d\d-\d\d$/.test(s.id)),fresh=!q.metadata?.fromCache;cids=new Set(docs.map(s=>s.id));
+ if(ok==='here'||ok==='no'||decl){if(fresh){ready=true;strayCopy()}return}
+ const kd=docs.find(s=>s.id==='key')?.data(),me=docs.find(s=>s.id==='me')?.data();
+ // інший ключ в акаунті важливіший за місцевий, якщо місцевий не є його прямою заміною: інакше ті записи стали б нечитабельні
+ if(kd&&(!KR||kd.u>KR.u||(!kd.off&&kd.kid!==KR.kid&&KR.prev!==kd.kid))){const on=coded();
+  if(kd.off){KR=copyOf(kd);DK=null;if(on)allDirty();if(boxed&&me?.wiped>=(boxed.u||0))boxed=null}
+  else{if(!on||kd.kid!==KR.kid)DK=null;KR=copyOf(kd)}}
+ if(docs.length>(kd?1:0))had=true;
+ if(locked())return lockView();
+ const seen={};for(const s of docs){const k=s.id;if(k==='key')continue;seen[k]=1;let v=s.data();const sealed=!!v.e;
+  if(sealed){if(!DK||v.kid!==KR.kid){if(docOf(k)?.u&&KR?.prev===v.kid)dirty.add(k);continue}try{v=await Vault.read(DK,v,v.kid+'/'+k)}catch{continue}}
+  if(merge(k,v)||sealed!==coded())dirty.add(k)}
+ if(S.me.ok?.m==='acc'&&ok===null)ok='acc';
+ const w=S.me.wiped||0;for(const k in S.days)if(S.days[k].u&&S.days[k].u<w){delete S.days[k];dirty.delete(k)}
+ for(const k in S.pics||{})if(S.pics[k].u<w){delete S.pics[k];dirty.delete(k)}
+ if(fresh){if(!ready){for(const k in S.days)if(!seen[k]&&S.days[k].u)dirty.add(k);for(const k in S.pics||{})if(!seen[k])dirty.add(k);if(!seen.me&&S.me.u)dirty.add('me')}if(KR&&(!kd||kd.u<KR.u))dirty.add('key');ready=cloud=true;if(dirty.size)push();strayCopy()}
+ local();lockView();render()}
+// чия копія: спершу дізнаємося акаунт, і тільки тоді відкриваємо записи
+function openCopy(k){LK=k;S=blank();DK=KR=boxed=ok=null;had=skip=decl=false;dirty.clear();const b=readLS(k);
+ if(b){decl=b.ok==='no';ok=decl?null:b.ok??null;skip=!!b.skip;KR=b.key||null;if(b.x){boxed={key:b.key,x:b.x,u:b.u};had=true}else if(b.s){absorb(b.s);had=some(b.s)}}
+ $('main').inert=false;$('opening').hidden=true;lockView();render();if(document.body.dataset.view==='paths')route()}
+/* давніша копія без імені власника: не додаємо мовчки, питаємо */
+let stray=null;
+const covered=s=>(!s.me?.u||s.me.u===S.me.u)&&Object.keys(s.pics||{}).every(k=>S.pics?.[k]?.u>=s.pics[k].u)&&Object.keys(s.days||{}).every(k=>!s.days[k].u||['tasks','notes'].every(m=>Object.keys(s.days[k][m]||{}).every(i=>S.days[k]?.[m]?.[i]?.u>=s.days[k][m][i].u)));
+function strayCopy(){if(skip||stray||locked())return;const a=[OLD,GUEST].map(k=>[k,readLS(k)?.s]).filter(([,s])=>some(s));for(const[k,s]of a)if(covered(s))dropLS(k);stray=a.filter(([,s])=>!covered(s));if(stray.length)askView();else stray=null}
+const fill=(a,b)=>{const o={...b,...a};for(const k in b){if(Array.isArray(a[k])&&Array.isArray(b[k]))o[k]=[...a[k],...b[k].filter(x=>!a[k].some(y=>x.id?y.id===x.id:JSON.stringify(y)===JSON.stringify(x)))];else if(a[k]&&b[k]&&typeof a[k]==='object'&&typeof b[k]==='object')o[k]={...b[k],...a[k]};else if(a[k]===''||a[k]==null)o[k]=b[k]}return o};
+function takeStray(yes){if(yes)for(const[k,s]of stray){for(const x in s.days||{})merge(x,s.days[x]);for(const x in s.pics||{})merge(x,s.pics[x]);if(s.me?.u){const m=s.me.u>S.me.u?fill(s.me,S.me):fill(S.me,s.me);S.me={...m,wiped:S.me.wiped||0,u:now()}}dropLS(k)}
+ else{skip=true;if(ok===null&&!had)try{localStorage.setItem(LK,JSON.stringify({v:2,ok:decl?'no':null,skip}))}catch{}}stray=null;if(yes){allDirty();render();toast('Додано до твоїх записів')}local();askView();askOk();later()}
+/* згода: питаємо, коли з'являється перший запис */
+// питання чекає, поки на екрані слова про допомогу в кризі: їх не можна закривати
+let asking=false;const crisisOn=()=>[...document.querySelectorAll('.crisis')].some(x=>x.offsetParent);
+function askOk(){if(ok===null){asking=true;setTimeout(()=>askView(true))}}
+function askView(need){const el=$('ask');if(locked()||crisisOn()){el.hidden=true;return}need=need||asking;
+ if(stray)el.innerHTML='<h2>Ця давніша копія <em>твоя?</em></h2><p>У цьому браузері є записи, збережені без імені акаунта. Якщо пристроєм користується ще хтось, вони можуть бути чужими.</p><div class="row"><button data-k="mine" class="go">Так, додати до моїх</button><button data-k="alien">Ні, не мої</button></div>';
+ else if(need&&ok===null)el.innerHTML=`<h2>Де це <em>зберігати?</em></h2><p>Тут можуть бути записи про твій стан. ${had?'Поки не обереш, усе лишається, як було.':'Поки не обереш, вони є лише на екрані.'}</p><div class="row">${HOST&&uid?'<button data-k="acc" class="go">В акаунті й тут</button><button data-k="here">Лише в цьому браузері</button>':'<button data-k="here" class="go">У цьому браузері</button>'}<button data-k="no">Не зберігати</button></div><div><button class="t" data-k="priv">Що з ними буде?</button></div>`;
+ else{el.hidden=true;return}el.hidden=false}
+function setOk(m){asking=false;ok=m;decl=false;if(m==='acc'){S.me.ok={m,t:now()};S.me.u=now();dirty.add('me');ready=false;local();apply(snap0)}else{if(m==='no'&&LK)try{localStorage.setItem(LK,'{"v":2,"ok":"no"}')}catch{}local()}where();askView()}
+$('ask').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(!k)return;if(k==='priv')return $('dpriv').showModal();if(k==='mine'||k==='alien')return takeStray(k==='mine');
+ setOk(k);toast(k==='no'?'Записи зникнуть, коли закриєш сторінку':'Збережено. Змінити можна в «Тижні»')};
+function where(){const c=coded()?' Вони зашифровані твоїм кодом.':'';
+ $('where').textContent=ok==='no'?'Нічого не зберігається. Записи зникнуть, коли закриєш сторінку.':ok===null&&!had?'Поки нічого не збережено. Місце можна обрати нижче.':store&&may()?(cloud?'Записи зберігаються у твоєму акаунті та в цьому браузері. Інші відвідувачі їх не бачать.':'Записи збережено в цьому браузері. До акаунта вони потраплять, коли з\'явиться зв\'язок.')+(c||' Доступ закрито правилом, а не шифром. Щоб записи не можна було прочитати й зі сховища, увімкни код.'):'Записи зберігаються лише в цьому браузері. Якщо очистити його дані, вони зникнуть.'+(c||' Їх може прочитати той, хто користується тим самим браузером.');
+ $('keep').innerHTML=[...(HOST&&uid?[['acc','Акаунт']]:[]),['here','Браузер'],['no','Ніде']].map(([m,t])=>`<button data-m="${m}" aria-pressed="${ok===m||(m==='acc'&&ok===null&&had)}">${t}</button>`).join('');
+ $('keepn').textContent=(ok==='here'||ok==='no')&&store&&[...cids].some(k=>k!=='key')?'Те, що вже було в акаунті, лишається там. Прибрати це можна кнопкою «Стерти всі записи».':'';
+ $('codeb').textContent=coded()?'Код і замок':'Захистити кодом';$('codeb').hidden=!Vault.ok;$('locknow').hidden=!coded()||locked()}
+$('keep').onclick=e=>{const m=e.target.dataset.m;if(!m||m===ok)return;setOk(m);toast({acc:'Записи зберігаються в акаунті',here:'Нове лишатиметься в цьому браузері',no:'Копію в цьому браузері прибрано'}[m])};
 
 /* ---------- галявина: кожен крок вирощує свою квітку ---------- */
 const I=d=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -157,7 +212,7 @@ $('rcancel').onclick=()=>redit();
 $('rlist').onclick=e=>{const{ed,rm}=e.target.dataset;if(ed){redit(rems().find(x=>x.id===ed));$('rt').focus()}else if(rm){const old=S.me.rem;S.me.rem=old.filter(x=>x.id!==rm);if(red===rm)redit();save('me');remView();toast('Прибрано тут. У календарі прибери окремо',()=>{S.me.rem=old;save('me');remView()})}};
 $('ics').onclick=async()=>{try{await dl.save({filename:'potrohu.ics',data:icsText(rems().filter(x=>!past(x)))});toast('Відкрий файл і підтвердь додавання в календар')}catch{toast('Файл не збережено. Можна спробувати ще раз')}};
 if(window.claude?.use)window.claude.use('downloads').then(d=>{dl=d;remView()}).catch(()=>{});
-else dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'text/calendar'})),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}}; // звичайний сайт, поза claude.ai
+else dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.ics')?'text/calendar':'text/plain;charset=utf-8'})),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}}; // звичайний сайт, поза claude.ai
 // поки сторінка відкрита, тихо підказуємо й тут
 let last=new Date();setInterval(()=>{const n=new Date();for(const x of rems()){const at=new Date(key(n)+'T'+x.h);if(at>last&&at<=n&&(x.r==='d'||(x.r==='w'&&n.getDay()%6)||(x.r==='1'&&x.d===key(n)))){toast('Якщо є сили: '+x.t);break}}last=n},15000);
 
@@ -198,7 +253,9 @@ function weekView(){const w=week(),n=w.reduce((a,x)=>a+x.n.length,0);$('wk').inn
 const copy=async s=>{try{await navigator.clipboard.writeText(s);toast('Скопійовано')}catch{toast('Не вдалося скопіювати')}};
 $('copyw').onclick=()=>{const a=[];for(let i=13;i>=0;i--){const d=ago(i),x=S.days[key(d)],n=did(key(d)).map(t=>t.t);if(x&&(x.energy>=0||n.length))a.push(`${d.toLocaleDateString('uk')}: сили: ${x.energy<0?'не вказано':EN[x.energy].toLowerCase()}; зроблено: ${n.join(', ')||'нічого не записано'}`)}copy(a.length?`Мій стан за два тижні\n${a.join('\n')}\nДопомагало: ${helps().map(h=>h[0]).join(', ')||'поки не помічено'}${feelTop()?`\nПочуття в нотатках: ${feelTop()}`:''}`:'За два тижні записів нема.')};
 $('wipe').onclick=()=>$('dwipe').showModal();
-$('wipeyes').onclick=async()=>{const ks=[...Object.keys(S.days),...Object.keys(S.pics||{})],w=now();S={days:{},pics:{},me:{u:w,wiped:w}};dirty.clear();cur=null;save('me');$('dwipe').close();render();let ok=true;if(store)for(const k of ks)try{await store.doc('data/users/'+uid+'/'+k).delete()}catch{ok=false}toast(ok?'Усі записи стерто':'Тут стерто, але в акаунті не все. Спробуй ще раз з інтернетом')};
+$('wipeyes').onclick=async()=>{const ks=new Set([...cids,...Object.keys(S.days),...Object.keys(S.pics||{})]),w=now(),was=!!KR||cids.has('key'),acc=store&&(may()||cids.size);ks.delete('me');ks.delete('key');
+ S={days:{},pics:{},me:{u:w,wiped:w,...(ok==='acc'?{ok:{m:'acc',t:w}}:{})}};boxed=DK=null;KR=was?{u:w,off:true}:null;dirty.clear();cur=null;$('dwipe').close();if(LK&&!HOST||ok!=='acc')dropLS(LK);local();lockView();render();let good=true;
+ if(acc)try{await path('me').set(copyOf(S.me));for(const k of ks)await path(k).delete();if(was)await path('key').set(copyOf(KR))}catch{good=false;dirty.add('me');if(was)dirty.add('key')}toast(good?'Усі записи стерто':'Тут стерто, але в акаунті не все. Спробуй ще раз з інтернетом')};
 
 /* ---------- день і ніч ---------- */
 const MOON='M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z',SUN='M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600 19 19M5 19l1.400-1.400M17.600 6.400 19 5';
@@ -210,7 +267,7 @@ new MutationObserver(skyView).observe(document.documentElement,{attributes:true,
 
 /* ---------- SOS, діалоги, навігація ---------- */
 $('sos').onclick=()=>{perView();sosPlan();if($('dper').open)$('dper').close();$('dsos').showModal();$('dsos').scrollTop=0};
-$('sosb').onclick=()=>{$('dsos').close();location.hash='breathe'};
+$('sosb').onclick=()=>{location.hash='breathe';document.body.dataset.view='breathe';$('dsos').close()};
 /* ---------- записи дня: нотатки (n), турботи (w), ліки (m) ---------- */
 const rid=()=>now().toString(36)+Math.random().toString(36).slice(2,6);
 const ent=(kind,n=60)=>{const o=[];for(const k in S.days)if(k>=key(ago(n)))for(const[id,x]of Object.entries(S.days[k].notes||{}))if(!x.x&&x.k===kind)o.push({id,d:k,...x});return o.sort((a,b)=>b.c-a.c)};
@@ -339,7 +396,7 @@ const careTop=()=>{const n=safeN();$('safen').textContent=n?`Заповнено 
 $('safec').onclick=()=>copy('Мій план безпеки\n'+SAFE.filter(s=>safe()[s[0]]?.trim()).map(s=>`${s[1]}:\n${safe()[s[0]].trim()}`).join('\n\n'));
 // скринька
 const pics=()=>Object.entries(S.pics||{}).filter(([,p])=>!p.x).sort((a,b)=>a[1].c-b[1].c);
-const savePic=(k,o)=>{(S.pics??={})[k]={...S.pics[k],...o,u:now()};local();dirty.add(k);clearTimeout(timer);timer=setTimeout(push,700)};
+const savePic=(k,o)=>{(S.pics??={})[k]={...S.pics[k],...o,u:now()};touch(k)};
 function boxView(){const w=S.me.box||[];$('boxl').innerHTML=[...pics().map(([k,p],i)=>/^data:image\/jpeg;base64,[\w+/=]+$/.test(p.src)?`<figure style="--r:${[-3,2,-1.5,3][i%4]}deg"><img src="${p.src}" alt="Моє фото"><button data-p="${esc(k)}" aria-label="Прибрати фото">${I('M6 6l12 12M18 6L6 18')}</button></figure>`:''),...w.map((x,i)=>`<blockquote style="--r:${[2,-2,1.5][i%3]}deg">${esc(x.t)}<button data-i="${esc(x.id)}" aria-label="Прибрати слова">${I('M6 6l12 12M18 6L6 18')}</button></blockquote>`)].join('')||'<p class="s">Поки порожньо. Поклади сюди фото, теплі слова, спогад або причину дочекатися ранку.</p>'}
 $('boxl').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p){const k=b.dataset.p,o=S.pics[k].src;savePic(k,{x:true,src:''});boxView();toast('Фото прибрано',()=>{savePic(k,{x:false,src:o});boxView()})}else{const o=S.me.box;S.me.box=o.filter(x=>x.id!==b.dataset.i);save('me');boxView();toast('Прибрано',()=>{S.me.box=o;save('me');boxView()})}};
 $('boxf').onsubmit=e=>{e.preventDefault();const t=$('boxt').value.trim();if(!t)return;S.me.box=[...(S.me.box||[]),{id:rid(),t}];save('me');$('boxt').value='';boxView()};
@@ -449,12 +506,64 @@ $('ptb').onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.d
  else if(a==='rit'){ptab('ritbox');location.hash='plan';$('ritd').open=true;$('ra').focus();return}
  pathView();scrollTo(0,0);$('ptb').querySelector('.go,button')?.focus({preventScroll:true})};
 
+/* ---------- замок ---------- */
+const FREE=['breathe','sounds'],dl0=$('dlock');
+function lockView(){const l=locked(),v=document.body.dataset.view;document.documentElement.toggleAttribute('data-locked',l);$('soslock').hidden=!l;
+ if(l){$('ask').hidden=true;$('lkt').textContent=boxed&&coded()&&boxed.key.kid!==KR.kid?'Код змінився на іншому пристрої. Введи новий. Якщо тут є записи, зроблені без інтернету, спершу введи старий, інакше вони зникнуть.':boxed?'Введи свій код або запасний.':'На цьому акаунті ввімкнено код. Введи його або запасний.';
+  if(FREE.includes(v)){if(dl0.open)dl0.close()}else if(!dl0.open&&!document.querySelector('dialog[open]')){dl0.showModal();$('lk').focus()}}
+ else if(dl0.open){dl0.close();$('lk').value='';$('lke').textContent=''}}
+dl0.addEventListener('cancel',e=>e.preventDefault());document.addEventListener('close',()=>setTimeout(()=>locked()&&lockView()),true);
+$('lkf').onsubmit=async e=>{e.preventDefault();const c=$('lk').value,b=$('lkgo');if(!c)return;b.disabled=true;b.textContent='Відкриваю…';$('lke').textContent='';let good=false;
+ try{const nk=boxed&&coded()&&!DK&&KR.kid!==boxed.key.kid?await Vault.open(KR,c):null;if(nk){DK=nk;boxed=null;good=true;toast('Відкрито записи з акаунта')}
+  if(boxed){const d=await Vault.open(boxed.key,c);if(d){const s=await Vault.read(d,boxed.x,'local');if(coded()&&KR.kid===boxed.key.kid)DK=d;boxed=null;absorb(s);good=true}}
+  if(coded()&&!DK&&!boxed){const d=await Vault.open(KR,c);if(d){DK=d;good=true}}}catch{}
+ b.disabled=false;b.textContent='Відкрити';$('lk').value='';
+ if(!good){$('lke').textContent='Не підійшло. Перевір мову й великі літери.';$('lk').focus();return}
+ if(locked())return lockView();ready=false;lockView();render();if(document.body.dataset.view==='paths')route();local();if(snap0)apply(snap0)};
+$('lkb').onclick=()=>{location.hash='breathe';lockView()};$('lkw').onclick=()=>$('dwipe').showModal();
+async function lockNow(){if(!coded()||!DK||ok==='no')return;document.activeElement?.blur?.();document.querySelectorAll('dialog[open]').forEach(d=>d.close());await new Promise(r=>setTimeout(r));
+ await local();const s=S,r=KR,x=await Vault.seal(DK,s,'local');boxed={key:r,x,u:now()};DK=null;S=blank();cur=null;render();lockView()}
+$('locknow').onclick=lockNow;let away=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)away=now();else if(away&&now()-away>3e5)lockNow()});
+
+/* код: увімкнути, змінити, вимкнути */
+let cm='',fresh=null;
+function codeView(m){cm=m;fresh=null;const h={menu:'Код <em>увімкнено</em>',new:'Код для <em>записів</em>',change:'Новий <em>код</em>',off:'Вимкнути <em>код?</em>'};$('cdh').innerHTML=h[m];const pw=(id,l,a)=>`<label>${l}<input id="${id}" type="password" autocomplete="${a}" maxlength="200"></label>`;
+ $('cdb').innerHTML=m==='menu'?'<p>Записи замикаються, коли сторінку закрито або її не видно понад 5 хвилин.</p><div class="row"><button type="button" data-g="change">Змінити код</button><button type="button" data-g="off">Вимкнути</button></div>'
+ :(m==='new'?`<p>Записи буде зашифровано. Без коду їх не прочитає ні сховище, ні людина з твоїм пристроєм.</p><p>Код доведеться вводити щоразу, коли відкриваєш сторінку. Лінії допомоги, дихання й звуки працюють без нього, а твій план безпеки ні.</p>`:'')
+ +(m!=='new'?pw('c0','Теперішній код або запасний','current-password'):'')+(m!=='off'?pw('c1','Новий код, щонайменше 8 символів','new-password')+pw('c2','Ще раз','new-password')+'<small>Краще кілька слів, ніж цифри: короткий PIN легко підібрати.</small>':'<p>Записи знову зберігатимуться без шифру.</p>')+'<p id="cde" role="alert"></p>';
+ $('cdgo').hidden=m==='menu';$('cdgo').textContent=m==='off'?'Вимкнути':'Далі';$('cdx').textContent=m==='menu'?'Закрити':'Скасувати'}
+$('codeb').onclick=()=>{if(ok==='no'||(ok===null&&!had)){toast('Спершу обери, де зберігати записи');return}if(store&&may()&&!(ready&&cloud)){toast('Для цього потрібен зв\'язок з акаунтом. Спробуй трохи згодом');return}codeView(coded()?'menu':'new');$('dcode').showModal()};
+$('cdb').onclick=e=>{const g=e.target.dataset.g;if(g){codeView(g);$('c0')?.focus()}else if(e.target.id==='cdcopy')copy(fresh.sp)};
+$('dcode').addEventListener('close',()=>{fresh=null;$('cdb').innerHTML=''});
+$('cdf').onsubmit=async e=>{e.preventDefault();const b=$('cdgo'),err=t=>{$('cde').textContent=t};
+ if(fresh){const f=fresh,pk=KR?.kid;$('dcode').close();if(locked())return;KR={...f.kr,u:now(),...(coded()?{prev:pk}:{})};DK=f.dk;dirty.add('key');allDirty();await local();later(0);where();return toast('Записи зашифровано')}
+ const v=i=>$(i)?.value||'';if(cm!=='off'){const c=v('c1').trim();if(c.length<8)return err('Замало: потрібно хоча б 8 символів.');if(/^\d+$/.test(c))return err('Самі цифри легко підібрати. Додай слово.');if(new Set(c).size<4)return err('Забагато однакових символів.');if(c!==v('c2').trim())return err('Коди не збігаються.')}
+ b.disabled=true;b.textContent='Зачекай…';
+ try{let dk=null;if(cm!=='new'){dk=await Vault.open(KR,v('c0'));if(!dk){err('Теперішній код не підійшов.');return}}
+  if(cm==='off'){KR={u:now(),off:true,prev:KR.kid};DK=null;allDirty();dirty.add('key');$('dcode').close();await local();later(0);where();toast('Код вимкнено');return}
+  // після зміни коду ключ теж новий: старий код більше нічого не відкриє
+  dk=await Vault.fresh();const sp=Vault.spare(),kr=await Vault.lock(dk,v('c1'),sp);if(!$('dcode').open)return;fresh={kr,dk,sp};
+  $('cdh').innerHTML='Запасний <em>код</em>';$('cdb').innerHTML=`<p>Він відкриє записи, якщо забудеш свій. Збережи його окремо: на папері або в менеджері паролів.</p><p class="spare">${sp}</p><div><button type="button" id="cdcopy">Скопіювати</button></div><p>Показуємо один раз. Без обох кодів записи не відновить ніхто.</p>`}
+ catch{err('Не вийшло. Спробуй ще раз.')}finally{b.disabled=false;b.textContent=fresh?'Запасний код збережено':cm==='off'?'Вимкнути':'Далі'}};
+
+/* повний експорт */
+const LAB={n:'Нотатка',w:'Тривожна думка',m:'Прийнято ліки',r:'Ритуал',p:'Крок шляху'};
+function asText(){const o=['Потроху. Мої записи',new Date().toLocaleString('uk'),''],m=S.me,sec=(t,a)=>{a=a.filter(Boolean);if(a.length)o.push(t,...a.map(x=>'- '+x),'')};
+ sec('ПЛАН БЕЗПЕКИ',SAFE.map(s=>safe()[s[0]]?.trim()&&`${s[1]}: ${safe()[s[0]].trim()}`));sec('БЛИЗЬКА ЛЮДИНА',[[m.pname,m.pphone].filter(Boolean).join(', ')]);sec('ЛІКИ',(m.meds||[]).map(x=>Object.entries(x).filter(([k,v])=>k!=='id'&&v&&typeof v!=='object').map(([,v])=>v).join(', ')));
+ sec('НАГАДУВАННЯ',rems().map(x=>`${x.h} ${x.t}`));sec('РИТУАЛИ',(m.rit||[]).map(r=>`Після того як я ${r.a}: ${r.s.join('; ')}`));sec('ЛИСТИ СОБІ',(m.let||[]).map(x=>x.t));sec('СКРИНЬКА',(m.box||[]).map(x=>x.t));sec('ЯК ЦЕ БУВАЄ В МЕНЕ',Object.entries(m.fl||{}).map(([k,v])=>v&&`${k}: ${v}`));sec('МУЗИКА',(m.links||[]).map(x=>Object.values(x).filter(v=>typeof v==='string').join(' ')));
+ for(const k of Object.keys(S.days).sort()){const d=S.days[k],e=Object.values(d.notes||{}).filter(x=>!x.x).sort((a,b)=>a.c-b.c);sec(k,[d.energy>=0&&'Сили: '+EN[d.energy].toLowerCase(),...tasks(k).map(t=>`${t.done?'Зроблено':'У плані'}: ${t.t}`),...e.map(x=>`${LAB[x.k]||'Запис'}${x.t?': '+x.t:''}${x.f?.length?` (${x.f.join(', ')})`:''}`)])}
+ return o.join('\n')}
+$('exp').onclick=()=>$('dexp').showModal();
+$('dexp').onclick=async e=>{const f=e.target.dataset.f;if(!f)return;if(!dl)return toast('Тут не вдається зберегти файл');const st=`potrohu-${key()}.${f}`;
+ try{await dl.save({filename:st,data:f==='txt'?asText():JSON.stringify({app:'potrohu',date:new Date().toISOString(),...S},null,1)});$('dexp').close()}catch{toast('Файл не збережено')}};
+$('priv').onclick=()=>$('dpriv').showModal();
+
 feelView();worry();night();herb();
 
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 let tt;function toast(m,undo){const t=$('toast');t.textContent=m;if(undo){const b=document.createElement('button');b.textContent='Скасувати';b.onclick=()=>{t.hidden=true;undo()};t.append(b)}t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,undo?7000:3500)}
 const VS=['today','plan','paths','breathe','worry','sounds','night','notes','feel','care','week'],GRP={paths:'plan',feel:'notes',worry:'breathe',sounds:'breathe',night:'breathe',care:'notes'};
-function route(){$('toast').hidden=true;const v=VS.includes(location.hash.slice(1))?location.hash.slice(1):'today';document.body.dataset.view=v;document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==v);document.querySelectorAll('.sub a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));skyView();if(v==='paths'&&pv.id!==(pth().cur||null)&&!pv.just){pv={id:pth().cur||null,easy:false,just:false};pathView()}if(v!=='paths')pv.just=false;if(v!=='feel'&&fw.m!=='all'){fw={m:'all',s:0,a:[]};herb()}if(v==='night'&&nz!=='home'){nz='home';night()}document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+(GRP[v]||v)?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));if(v!=='breathe'&&bt)stopB();scrollTo(0,0)}
+function route(){$('toast').hidden=true;const v=VS.includes(location.hash.slice(1))?location.hash.slice(1):'today';document.body.dataset.view=v;lockView();setTimeout(askView);document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==v);document.querySelectorAll('.sub a').forEach(a=>a.hash==='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));skyView();if(v==='paths'&&pv.id!==(pth().cur||null)&&!pv.just){pv={id:pth().cur||null,easy:false,just:false};pathView()}if(v!=='paths')pv.just=false;if(v!=='feel'&&fw.m!=='all'){fw={m:'all',s:0,a:[]};herb()}if(v==='night'&&nz!=='home'){nz='home';night()}document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+(GRP[v]||v)?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));if(v!=='breathe'&&bt)stopB();scrollTo(0,0)}
 addEventListener('hashchange',route);
 let shown;function render(){shown=key();const h=new Date().getHours();$('hi').textContent=h<5?'Не спиться? Побудьмо тут':h<12?'Доброго ранку':h<18?'Привіт. Добре, що ти тут':'Добрий вечір';
  $('energy').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',day().energy===i));scene();stepView();$('en').hidden=!!cur;planView();remView();mine();weekView();where();careAll()}
@@ -462,4 +571,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&shown!==k
 const F=['rt','newtask','thought','sname','surl','note','lett'];window.claude?.hot?.snapshot?.(()=>({cur,gi,f:F.map(i=>$(i).value)}));
 const boot=d=>{if(d?.f){F.forEach((i,n)=>$(i).value=d.f[n]||'');sup();cur=d.cur;gi=d.gi??-1;ground()}render();route()};
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+// записи відкриваємо лише тоді, коли відомо, чиї вони
+if(HOST){$('main').inert=true;setTimeout(()=>{if(!LK)$('opening').hidden=false},700);const t=setTimeout(()=>openCopy(GUEST),8000);
+ (async()=>{let d,u,id;try{[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);id=await u?.id()}catch{}clearTimeout(t);
+  if(!d||!id){if(!LK)openCopy(GUEST);return}uid=id;store=d;openCopy(OLD+':'+id);
+  d.collection('data/users/'+uid).onSnapshot(apply,()=>{ready=cloud=false;where()})})()}
+else openCopy(OLD);
 }

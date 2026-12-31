@@ -170,3 +170,11 @@ body[data-view=paths]{--bgi:radial-gradient(80% 40% at 84% 8%,#ffd9c2,#ffd9c200)
 .rit ul{position:relative}.rit ul::before{content:"";position:absolute;left:21px;top:-4px;bottom:24px;width:2px;background:var(--stem);opacity:.55}.rit li{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:center;min-height:50px;overflow-wrap:anywhere}.rit .ck{position:relative;width:44px;padding:0;background:none;display:grid;place-items:center}.rit .ck i{background:var(--solid)}.rit li.done span{color:var(--soft)}
 @media(max-width:480px){#pseg button{padding-inline:10px;font-size:14px}}
 @media(min-width:860px){.plist{grid-template-columns:1fr 1fr}}
+
+/* згода, замок, приватність */
+#ask{position:fixed;z-index:8;left:50%;transform:translateX(-50%);bottom:92px;width:min(560px,calc(100vw - 20px));background:var(--solid);box-shadow:0 18px 60px #16253c55;gap:12px;padding:20px 22px}#ask h2{font-size:27px}
+#dlock::backdrop{background:var(--back,#e8eef8)}[data-sky=night] #dlock::backdrop{background:#10182b}
+#dpriv h3{margin:6px 0 -10px}.spare{font:600 21px/1.5 Onest,sans-serif;letter-spacing:.04em;overflow-wrap:anywhere;user-select:all;background:var(--grey);border-radius:18px;padding:14px 18px}
+#cde:empty,#lke:empty,#keepn:empty{display:none}#opening{padding:22vh 20px}
+@media(min-width:860px){#ask{bottom:28px}}
+body:has(#ask:not([hidden])) main{padding-bottom:300px}#prh{outline:0}
